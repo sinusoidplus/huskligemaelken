@@ -9,6 +9,8 @@ struct AddItemSheet: View {
 
     var onAdd: (ShoppingListItem) -> Void
 
+    @ObservedObject var favourites: FavouritesStore
+
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var results: [SallingProduct] = []
@@ -44,6 +46,16 @@ struct AddItemSheet: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                }
+
+                if !favourites.items.isEmpty {
+                    Section {
+                        ForEach(favourites.items) { favourite in
+                            favouriteRow(favourite)
+                        }
+                    } header: {
+                        Text("Favourites")
                     }
                 }
 
@@ -100,7 +112,7 @@ struct AddItemSheet: View {
 
     private func productRow(_ product: SallingProduct) -> some View {
         HStack(spacing: 12) {
-            thumbnail(for: product)
+            thumbnail(for: product.imageURL)
             VStack(alignment: .leading, spacing: 3) {
                 Text(product.displayName)
                     .lineLimit(2)
@@ -122,10 +134,49 @@ struct AddItemSheet: View {
         }
     }
 
-    private func thumbnail(for product: SallingProduct) -> some View {
+    private func favouriteRow(_ favourite: FavouriteProduct) -> some View {
+        let isAdded = addedProductIDs.contains(favourite.id)
+        return Button {
+            addFavourite(favourite)
+        } label: {
+            HStack(spacing: 12) {
+                thumbnail(for: favourite.imageURLString.flatMap { URL(string: $0) })
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(favourite.name)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if let price = favourite.price {
+                        Text(PriceFormatter.danishKrone(price))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if isAdded {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Image(systemName: "plus.circle")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isAdded)
+        .accessibilityLabel(
+            isAdded
+            ? "\(favourite.name), already added"
+            : "Add \(favourite.name) to the list"
+        )
+    }
+
+    private func thumbnail(for imageURL: URL?) -> some View {
         Group {
-            if let url = product.imageURL {
-                AsyncImage(url: url) { image in
+            if let imageURL {
+                AsyncImage(url: imageURL) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     Image(systemName: "shippingbox").foregroundStyle(.secondary)
@@ -149,6 +200,12 @@ struct AddItemSheet: View {
         } catch {
             status = .failure(error.localizedDescription)
         }
+    }
+
+    private func addFavourite(_ favourite: FavouriteProduct) {
+        onAdd(favourite.listItem)
+        addedProductIDs.insert(favourite.id)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     private func add(_ product: SallingProduct) {

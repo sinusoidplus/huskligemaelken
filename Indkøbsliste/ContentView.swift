@@ -9,6 +9,7 @@ import UIKit
 struct ContentView: View {
 
     @StateObject private var store = ShoppingListStore()
+    @StateObject private var favourites = FavouritesStore()
     @State private var showScanner = false
     @State private var showAddSheet = false
     @State private var showSettings = false
@@ -52,15 +53,20 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showScanner) {
-                ScannerSheet(onAdd: store.add)
+                ScannerSheet(onAdd: addItem)
             }
             .sheet(isPresented: $showAddSheet) {
-                AddItemSheet(onAdd: store.add)
+                AddItemSheet(onAdd: addItem, favourites: favourites)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
         }
+    }
+
+    private func addItem(_ item: ShoppingListItem) {
+        store.add(item)
+        favourites.record(item)
     }
 
     private var emptyState: some View {
