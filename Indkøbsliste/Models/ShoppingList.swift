@@ -39,63 +39,171 @@ extension ShoppingListItem {
     }
 }
 
+struct ShoppingList: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var name: String
+    var items: [ShoppingListItem] = []
+    var createdAt: Date = Date()
+}
+
 @MainActor
 final class ShoppingListStore: ObservableObject {
 
-    @Published private(set) var items: [ShoppingListItem] = []
+    @Published private(set) var lists: [ShoppingList] = []
+    @Published private(set) var selectedListID: UUID?
 
-    private static var fileURL: URL {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documents.appendingPathComponent("shopping-list.json")
+    /// The list the main screen is showing.
+    var selectedList: ShoppingList? {
+        guard let index = selectedIndex else { return nil }
+        return lists[index]
+    }
+
+    /// The items of the selected list.
+    var items: [ShoppingListItem] {
+        guard let index = selectedIndex else { return [] }
+        return lists[index].items
+    }
+
+    private var selectedIndex: Int? {
+        guard !lists.isEmpty else { return nil }
+        guard let selectedListID,
+              let index = lists.firstIndex(where: { $0.id == selectedListID }) else { return 0 }
+        return index
     }
 
     init() {
         load()
     }
 
+    // MARK: - Items
+
     func add(_ item: ShoppingListItem) {
-        items.insert(item, at: 0)
+        guard let index = selectedIndex else { return }
+        lists[index].items.insert(item, at: 0)
         save()
     }
 
     func toggle(_ item: ShoppingListItem) {
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[index].isChecked.toggle()
+        guard let index = selectedIndex,
+              let itemIndex = lists[index].items.firstIndex(where: { $0.id == item.id }) else { return }
+        lists[index].items[itemIndex].isChecked.toggle()
         save()
     }
 
     func setQuantity(_ quantity: Int, for item: ShoppingListItem) {
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard let index = selectedIndex,
+              let itemIndex = lists[index].items.firstIndex(where: { $0.id == item.id }) else { return }
         let clamped = min(max(quantity, ShoppingListItem.quantityRange.lowerBound),
                           ShoppingListItem.quantityRange.upperBound)
-        guard items[index].quantity != clamped else { return }
-        items[index].quantity = clamped
+        guard lists[index].items[itemIndex].quantity != clamped else { return }
+        lists[index].items[itemIndex].quantity = clamped
         save()
     }
 
     func remove(at offsets: IndexSet, in section: [ShoppingListItem]) {
+        guard let index = selectedIndex else { return }
         let ids = Set(offsets.map { section[$0].id })
-        items.removeAll { ids.contains($0.id) }
+        lists[index].items.removeAll { ids.contains($0.id) }
         save()
     }
 
     func clearChecked() {
-        items.removeAll { $0.isChecked }
+        guard let index = selectedIndex else { return }
+        lists[index].items.removeAll { $0.isChecked }
+        save()
+    }
+
+    // MARK: - Lists
+
+    func select(_ list: ShoppingList) {
+        guard lists.contains(where: { $0.id == list.id }) else { return }
+        selectedListID = list.id
+        save()
+    }
+
+    @discardableResult
+    func createList(named name: String) -> ShoppingList? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let list = ShoppingList(name: trimmed)
+        lists.append(list)
+        selectedListID = list.id
+        save()
+        return list
+    }
+
+    func rename(_ list: ShoppingList, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = lists.firstIndex(where: { $0.id == list.id }) else { return }
+        lists[index].name = trimmed
+        save()
+    }
+
+    func delete(_ list: ShoppingList) {
+        guard lists.count > 1,
+              let index = lists.firstIndex(where: { $0.id == list.id }) else { return }
+        lists.remove(at: index)
+        if selectedListID == list.id {
+            selectedListID = lists.first?.id
+        }
         save()
     }
 
     // MARK: - Persistence
 
+    private struct PersistedState: Codable {
+        var lists: [ShoppingList]
+        var selectedListID: UUID?
+    }
+
+    private static var fileURL: URL {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return documents.appendingPathComponent("shopping-lists.json")
+    }
+
+    /// The file the single-list version of the app used.
+    private static var legacyFileURL: URL {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return documents.appendingPathComponent("shopping-list.json")
+    }
+
     private func load() {
-        guard let data = try? Data(contentsOf: Self.fileURL),
-              let loaded = try? JSONDecoder().decode([ShoppingListItem].self, from: data) else { return }
-        items = loaded
+        if let data = try? Data(contentsOf: Self.fileURL),
+           let state = try? JSONDecoder().decode(PersistedState.self, from: data),
+           !state.lists.isEmpty {
+            lists = state.lists
+            if let id = state.selectedListID, lists.contains(where: { $0.id == id }) {
+                selectedListID = id
+            } else {
+                selectedListID = lists.first?.id
+            }
+            return
+        }
+
+        // Move a list saved by the single-list version into its first list.
+        if let data = try? Data(contentsOf: Self.legacyFileURL),
+           let items = try? JSONDecoder().decode([ShoppingListItem].self, from: data) {
+            let list = ShoppingList(name: Self.defaultListName, items: items)
+            lists = [list]
+            selectedListID = list.id
+            try? FileManager.default.removeItem(at: Self.legacyFileURL)
+            save()
+            return
+        }
+
+        let list = ShoppingList(name: Self.defaultListName)
+        lists = [list]
+        selectedListID = list.id
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
+        let state = PersistedState(lists: lists, selectedListID: selectedListID)
+        guard let data = try? JSONEncoder().encode(state) else { return }
         try? data.write(to: Self.fileURL, options: .atomic)
     }
+
+    private static let defaultListName = "My list"
 }
 
 enum PriceFormatter {

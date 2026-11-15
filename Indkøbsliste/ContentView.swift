@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var showScanner = false
     @State private var showAddSheet = false
     @State private var showSettings = false
+    @State private var showLists = false
 
     private var toBuy: [ShoppingListItem] { store.items.filter { !$0.isChecked } }
     private var picked: [ShoppingListItem] { store.items.filter { $0.isChecked } }
@@ -26,7 +27,7 @@ struct ContentView: View {
                     listContent
                 }
             }
-            .navigationTitle("Indkøbsliste")
+            .navigationTitle(store.selectedList?.name ?? "Shopping list")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -34,6 +35,14 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "gearshape")
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showLists = true
+                    } label: {
+                        Image(systemName: "list.bullet")
+                    }
+                    .accessibilityLabel("Shopping lists")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -60,6 +69,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
+            }
+            .sheet(isPresented: $showLists) {
+                ListsView(store: store)
             }
         }
     }
