@@ -44,6 +44,46 @@ struct ShoppingList: Identifiable, Codable, Equatable {
     var name: String
     var items: [ShoppingListItem] = []
     var createdAt: Date = Date()
+
+    /// The list as plain text, ready to paste into a message.
+    var shareText: String {
+        var lines = [name]
+
+        let toBuy = items.filter { !$0.isChecked }
+        let picked = items.filter { $0.isChecked }
+
+        if items.isEmpty {
+            lines.append("")
+            lines.append("The list is empty.")
+            return lines.joined(separator: "\n")
+        }
+
+        if !toBuy.isEmpty {
+            lines.append("")
+            lines.append("To buy:")
+            lines.append(contentsOf: toBuy.map(Self.line(for:)))
+        }
+
+        if !picked.isEmpty {
+            lines.append("")
+            lines.append("Picked:")
+            lines.append(contentsOf: picked.map(Self.line(for:)))
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    private static func line(for item: ShoppingListItem) -> String {
+        var text = "• "
+        if item.quantity > 1 {
+            text += "\(item.quantity) × "
+        }
+        text += item.name
+        if let price = item.price {
+            text += " — \(PriceFormatter.danishKrone(price))"
+        }
+        return text
+    }
 }
 
 @MainActor

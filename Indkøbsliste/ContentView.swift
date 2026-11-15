@@ -17,6 +17,7 @@ struct ContentView: View {
 
     private var toBuy: [ShoppingListItem] { store.items.filter { !$0.isChecked } }
     private var picked: [ShoppingListItem] { store.items.filter { $0.isChecked } }
+    private var hasSomethingToShare: Bool { !store.items.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -35,6 +36,13 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "gearshape")
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: store.selectedList?.shareText ?? "") {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share list")
+                    .disabled(!hasSomethingToShare)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
